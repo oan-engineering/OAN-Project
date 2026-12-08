@@ -72,6 +72,11 @@ OAN_FIELDS: dict[str, dict[str, tuple]] = {
         "rid": (String, str),
         "odk_farmer_id": (String, str),
         "pula_id": (String, str),
+        # The identifier the farmer had in an earlier system, entered by staff.
+        "legacy_id": (String, str),
+        # The PSUT identifier the farmer had in Gen 1 (an ID type there), free
+        # text of at most 100 characters, entered by staff. Optional.
+        "psut": (String(100), str),
         # Who collected the record, where and when: taken from the submission
         # and the enumerator's device, never typed on the form.
         "enumerator_name": (String, str),
@@ -143,6 +148,8 @@ OAN_FIELDS: dict[str, dict[str, tuple]] = {
         "certificate_provided": (Boolean, bool),
     },
     "Household": {
+        # The identifier the household had in an earlier system, entered by staff.
+        "legacy_id": (String, str),
         "father_included": (Boolean, bool),
         "mother_included": (Boolean, bool),
         "other_farmer_in_household": (Boolean, bool),
@@ -159,7 +166,7 @@ OAN_FIELDS: dict[str, dict[str, tuple]] = {
         "water_sources": (JSON, list[str]),
         "planted_date_ec": (String, str),  # Ethiopian calendar twin of planted_date
         "is_diseased": (Boolean, bool),
-        "disease_type": (String, str),  # INFESTATION_AGENT list
+        "disease_type": (JSON, list[str]),  # INFESTATION_AGENT list
     },
     "Livestock": {
         "water_sources": (JSON, list[str]),
@@ -170,7 +177,7 @@ OAN_FIELDS: dict[str, dict[str, tuple]] = {
         "collected_date_ec": (String, str),  # Ethiopian calendar twin of collected_date
         "season": (String, str),  # CROP_SEASON list
         "is_diseased": (Boolean, bool),
-        "disease_type": (String, str),
+        "disease_type": (JSON, list[str]),
     },
     "FarmInputs": {
         "water_sources": (JSON, list[str]),

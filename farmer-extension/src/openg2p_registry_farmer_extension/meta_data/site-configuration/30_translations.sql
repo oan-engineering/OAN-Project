@@ -78,6 +78,8 @@ WITH oan (language_code, labels) AS (
     "altitude": "Altitude",
     "odk_farmer_id": "ODK Farmer ID",
     "pula_id": "Pula (Mavuno) ID",
+    "legacy_id": "Legacy ID",
+    "psut": "PSUT",
     "has_national_id": "Has National ID",
     "is_farmer": "Is a Farmer",
     "farming_type": "Farming Type",
