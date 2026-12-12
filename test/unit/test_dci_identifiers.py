@@ -1,7 +1,7 @@
 """The IDs in the DCI farmer record: each under the identifier type the partner API searches it by.
 
 UIN is the Fayda ID (the FAN), FARMER_ID the farmer's Farmer ID (OpenG2P's G2P-5719), FID a household member's
-own registry ID, RID the Fayda registration ID, FIN the Fayda FIN (the fin column). A farmer without a Fayda ID is sent with FARMER_ID only, never with the Farmer ID labelled UIN, so a receiver outside OpenG2P (A2C,
+own registry ID, RID the Fayda registration ID. The FIN (the fin column) is not listed: partners do not search by it. A farmer without a Fayda ID is sent with FARMER_ID only, never with the Farmer ID labelled UIN, so a receiver outside OpenG2P (A2C,
 Grievance, ...) can search the farmer again with any ID it was given. Renders the template the
 way the registry does (ChainableUndefined, sorted JSON), without the platform installed.
 """
@@ -159,15 +159,17 @@ def test_a_received_fan_and_fin_go_to_their_own_fields():
 
 
 @pytest.mark.parametrize("name", ["openg2p_farmer_to_dci.json.j2", "farmer_dci_search_response.j2"])
-def test_a_farmers_fin_is_sent_under_fin(name):
+def test_a_farmers_fin_is_not_listed_as_an_identifier(name):
+    """Partners do not search by FIN, so it is not offered as an ID to search with."""
     record = _render(name, _farmer(foundational_id="1234567890123456", functional_record_id="FR-000000000123",
                                    fin="123456789012"))
     for ids in _farmer_lists(record):
-        assert _types(ids) == [("UIN", "1234567890123456"), ("FARMER_ID", "FR-000000000123"),
-                               ("FIN", "123456789012")]
+        assert _types(ids) == [("UIN", "1234567890123456"), ("FARMER_ID", "FR-000000000123")]
 
 
-def test_a_fin_is_searched_on_the_fin_column():
+def test_partners_do_not_search_the_fin_column():
+    """FIN still maps to foundational_id, as on the running releases (the deployment refuses a changed setting),
+    so only an older farmer whose Fayda ID is a FIN is found by FIN."""
     columns, allowed = _partner_api_env()
-    assert columns["FIN"] == "fin" and columns["FAN"] == columns["UIN"] == "foundational_id"
-    assert "fin" in allowed
+    assert columns["FIN"] == columns["FAN"] == columns["UIN"] == "foundational_id"
+    assert "fin" not in allowed and "fin" not in columns.values()

@@ -18,4 +18,5 @@ bash -n ci/build/staging-legacy.sh ci/deploy/staging-legacy.sh
 python ci/environments.py dev
 python ci/environments.py staging
 python ci/environments.py staging-legacy
+python ci/environments.py prod
 python scripts/check_doc_links.py

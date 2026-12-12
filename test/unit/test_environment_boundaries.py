@@ -1,4 +1,4 @@
-"""Environment dispatch and credentials must not cross the dev/staging boundary."""
+"""Environment dispatch and credentials must not cross the dev/staging/prod boundaries."""
 import copy
 import importlib.util
 from pathlib import Path
@@ -11,7 +11,7 @@ delivery = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(delivery)
 
 
-@pytest.mark.parametrize("environment,namespace", [("dev", "farmer"), ("staging", "farmer")])
+@pytest.mark.parametrize("environment,namespace", [("dev", "farmer"), ("staging", "farmer"), ("prod", "farmer")])
 def test_existing_environment_requires_matching_namespace_and_hostname(environment, namespace):
     config = delivery.configuration(environment)
     status = {"name": "farmer-registry", "namespace": namespace, "info": {"status": "deployed"}}
@@ -26,6 +26,16 @@ def test_existing_environment_requires_matching_namespace_and_hostname(environme
     with pytest.raises(ValueError):
         delivery.validate_release(environment, status, {"global": {"registryHostname": delivery.configuration(other)["registryHostname"]}})
 
+
+def test_prod_shares_no_cluster_or_credential_with_dev_or_staging():
+    prod = delivery.configuration("prod")
+    for other in ("dev", "staging"):
+        config = delivery.configuration(other)
+        assert prod["kubeconfigCredential"] != config["kubeconfigCredential"]
+        assert not set(prod["apiServers"]) & set(config["apiServers"])
+    context = {"clusters": [{"cluster": {"server": delivery.configuration("staging")["apiServers"][0]}}]}
+    with pytest.raises(ValueError):
+        delivery.validate_cluster("prod", "prod-farmer-kubeconfig", context)
 
 def test_staging_promotes_automatically_and_keeps_the_rehearsed_manual_actions():
     pipeline = (ROOT / "ci/pipelines/staging.groovy").read_text(encoding="utf-8")

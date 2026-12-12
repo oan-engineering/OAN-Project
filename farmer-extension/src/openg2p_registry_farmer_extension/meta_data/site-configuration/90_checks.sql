@@ -67,6 +67,7 @@ BEGIN
     WHERE section_id = ANY (pg_temp.oan_section_ids())
       AND tab_section_id IS DISTINCT FROM
           CASE tab_id WHEN 'a1a4d25a-1cd4-4356-abac-72482721' THEN 'farmer_intake__'
+                      WHEN 'b447ab26-cef8-4fee-b7d6-b9165c066da3' THEN 'farmer_migration_intake__'
                       WHEN '9055ab43-c85d-4833-bd00-ca657bb72651' THEN 'household_intake__' END || section_id) o;
   IF found IS NOT NULL THEN
     RAISE EXCEPTION 'OAN attachments not named <tab>__<section>: %', found;
@@ -130,14 +131,16 @@ BEGIN
 
   SELECT string_agg(form_id, ', ') INTO found
   FROM "public"."g2p_intake_form_definitions"
-  WHERE form_id NOT IN ('a1a4d25a-1cd4-4356-abac-8782382649', '9055ab43-c85d-4833-bd00-ca657bb72650');
+  WHERE form_id NOT IN ('a1a4d25a-1cd4-4356-abac-8782382649', '2435238a-43be-4547-87a1-711206444afd',
+                        '9055ab43-c85d-4833-bd00-ca657bb72650');
   IF found IS NOT NULL THEN
     RAISE EXCEPTION 'Unexpected intake forms: %', found;
   END IF;
 
   SELECT string_agg(tab_id, ', ') INTO found
   FROM "public"."g2p_intake_form_ui_tabs"
-  WHERE tab_id NOT IN ('a1a4d25a-1cd4-4356-abac-72482721', '9055ab43-c85d-4833-bd00-ca657bb72651');
+  WHERE tab_id NOT IN ('a1a4d25a-1cd4-4356-abac-72482721', 'b447ab26-cef8-4fee-b7d6-b9165c066da3',
+                       '9055ab43-c85d-4833-bd00-ca657bb72651');
   IF found IS NOT NULL THEN
     RAISE EXCEPTION 'Unexpected intake tabs: %', found;
   END IF;
@@ -627,12 +630,11 @@ BEGIN
     RAISE EXCEPTION 'Required widgets that the server cannot check (their path is not of the section''s register): %', found;
   END IF;
 
-  -- The fields every farmer must have are required in the metadata.
+  -- Gen1 asks for a farmer's First Name and Father's Name (the middle name) and
+  -- nothing else, so they are required in the metadata
+  -- (89_zz_gen1_required_parity.sql).
   SELECT string_agg(id, ', ') INTO found FROM (VALUES
-      ('farmer_personal_details', 'first_name'), ('farmer_personal_details', 'last_name'),
-      ('farmer_personal_details', 'gender'), ('farmer_personal_details', 'marital_status'),
-      ('farmer_personal_details', 'education_level'),
-      ('farmer_socio_economic_health', 'disabled'), ('farmer_location', 'farmer_geo_hierarchy')
+      ('farmer_personal_details', 'first_name'), ('farmer_personal_details', 'middle_name')
     ) r(section_id, widget_id) JOIN LATERAL (SELECT r.section_id || '.' || r.widget_id AS id) i ON true
   WHERE NOT EXISTS (
     SELECT 1 FROM public.g2p_register_sections s,
@@ -640,6 +642,26 @@ BEGIN
     WHERE s.section_id = r.section_id AND w->>'widget-id' = r.widget_id);
   IF found IS NOT NULL THEN
     RAISE EXCEPTION 'Fields every farmer must have are not required in the section metadata: %', found;
+  END IF;
+
+  -- Nothing else is required, and no rule makes a field required: a field is
+  -- mandatory only where Gen1 makes it so (the names above; a land row's
+  -- ownership type and area; a crop; a livestock row's type and number; a
+  -- phone row's number and type), plus the parent link and the land unit.
+  SELECT string_agg(DISTINCT s.section_id || '.' || COALESCE(w->>'widget-id', w->>'column-key'), ', ') INTO found
+  FROM public.g2p_register_sections s,
+    jsonb_path_query(s.section_ui_schema, 'lax $.** ? (@."widget-required" == true)') w
+  WHERE COALESCE(w->>'widget-id', w->>'column-key') NOT IN
+    ('first_name', 'middle_name', 'link_internal_record_id', 'land_ownership_type', 'land_size', 'unit',
+     'commodity', 'livestock_type', 'head_count', 'phone_number', 'phone_type');
+  IF found IS NOT NULL THEN
+    RAISE EXCEPTION 'Fields that Gen1 does not require are required in the section metadata: %', found;
+  END IF;
+  SELECT string_agg(DISTINCT s.section_id, ', ') INTO found
+  FROM public.g2p_register_sections s
+  WHERE jsonb_path_exists(s.section_ui_schema, 'lax $.** ? (@.action == "require")');
+  IF found IS NOT NULL THEN
+    RAISE EXCEPTION 'Sections with a "require" rule, which Gen1 has no counterpart for: %', found;
   END IF;
 
   -- No field of the membership, documents or photo sections is required.

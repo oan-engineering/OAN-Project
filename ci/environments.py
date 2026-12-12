@@ -12,6 +12,8 @@ EXPECTED = {
     # The legacy in-repo chart release in namespace far. It is no longer deployed by the staging pipeline;
     # only the retired far tooling (reset, schema probe, rehearsal evidence) still refers to this contract.
     "staging-legacy": ("far", "staging-farmer-kubeconfig", "farmer-registry.oanstaging.com", "https://keycloak.oanstaging.com/realms/staff", "farmer-registry-connector"),
+    # Prod is ATI's oan-cluster, reached through Rancher; values come from oan-helm's environments/ati first.
+    "prod": ("farmer", "prod-farmer-kubeconfig", "farmer-registry-oan.ati.gov.et", "https://keycloak-oan.ati.gov.et/realms/staff", "farmer-registry-connector"),
 }
 # Environments that deploy the pinned OAN chart (ci/deploy/oan-chart*.json).
 OAN_ENVIRONMENTS = ("dev", "staging")
@@ -31,6 +33,10 @@ RESOURCES = {
                 "connectorQueue": "farmer-registry-connector-v2-far",
                 "connectorHostname": "connector-farmer-registry.far.staging.openg2p.test",
                 "apiServers": ["https://10.0.1.212:6443", "https://52.66.116.220:6443"]},
+    # No connector runs on prod yet, so it has no connector database, queue or hostname.
+    "prod": {"registryDatabase": "farmer_registry", "idGeneratorDatabase": "farmer_registry_idgenerator",
+             "apiServers": ["https://rancher.ati.gov.et/k8s/clusters/c-m-jxz2kvq4"],
+             "platform": "1.2.2-rc.625"},
 }
 
 

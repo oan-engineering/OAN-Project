@@ -220,12 +220,6 @@ form_layout (section_id, upstream_section_id, col, ord, w) AS (
      "widget-readonly": true, "widget-required": false,
      "widget-data-path": "a1a4d25a-1cd4-4356-abac-985a0b3c6bcd.pula_id", "widget-data-validation": {"maxLength": 64},
      "widget-data-options": {"actions": [{"action": "show", "condition": {"field": "a1a4d25a-1cd4-4356-abac-985a0b3c6bcd.pula_id", "operator": "notEmpty"}}]}}'),
-  -- The PSUT identifier from Gen 1: free text, optional and editable. The
-  -- farmer's Legacy ID is in the data migration section (15_sections.sql).
-  ('farmer_identity', 'farmer_farmer_personal_identification_section_01', 2, 3,
-   '{"widget": "text", "widget-id": "psut", "widget-type": "input", "widget-label": "psut",
-     "widget-readonly": false, "widget-required": false,
-     "widget-data-path": "a1a4d25a-1cd4-4356-abac-985a0b3c6bcd.psut", "widget-data-validation": {"maxLength": 100}}'),
 
   -- Socio-economic and health: disability, income, then farming.
   ('farmer_socio_economic_health', 'farmer_farmer_socio_economic_and_health_section_04', 1, 1,
