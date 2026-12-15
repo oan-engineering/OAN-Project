@@ -186,12 +186,10 @@ WHERE u."tab_section_id" = r.upstream_tab_section_id
   AND EXISTS (SELECT 1 FROM "public"."g2p_register_ui_tab_sections" o
               WHERE o."tab_section_id" = r.tab_section_id);
 
--- Keep both verification cards off the Farmer tab until FAYDA integration.
--- Remove the placements on upgrades too; retain section definitions and data.
+-- Upstream's ID Authentication card calls register/authenticate-registrant, which
+-- the platform does not serve; the farmer tab has the extension's own card.
 DELETE FROM "public"."g2p_register_ui_tab_sections"
-WHERE "tab_id" = 'farmer_farmer_tab'
-  AND ("tab_section_id" = 'f81b17d9-35af-4d72-8ca7-3f9be1ca7c5b'
-       OR "section_id" = 'farmer_identity_verification');
+WHERE "tab_section_id" = 'f81b17d9-35af-4d72-8ca7-3f9be1ca7c5b';
 
 DELETE FROM "public"."g2p_intake_form_ui_tab_sections" u
 USING (VALUES
@@ -214,3 +212,11 @@ WHERE u."tab_section_id" = r.upstream_tab_section_id
 -- The normal form does not show the data migration related fields (attached there before this form).
 DELETE FROM "public"."g2p_intake_form_ui_tab_sections"
 WHERE "tab_id" = 'a1a4d25a-1cd4-4356-abac-72482721' AND "section_id" = 'farmer_data_migration';
+
+-- The farmer photo is in the data migration related fields; the Farmer photo section is off both intake forms.
+DELETE FROM "public"."g2p_intake_form_ui_tab_sections" WHERE "tab_section_id" = 'farmer_intake__farmer_photo';
+DELETE FROM "public"."g2p_intake_form_ui_tab_sections" WHERE "tab_section_id" = 'farmer_migration_intake__farmer_photo';
+
+-- The ODK form does not ask the email address: the Email section is off both intake forms (it stays on the record).
+DELETE FROM "public"."g2p_intake_form_ui_tab_sections"
+WHERE "tab_section_id" IN ('farmer_intake__farmer_email', 'farmer_migration_intake__farmer_email');

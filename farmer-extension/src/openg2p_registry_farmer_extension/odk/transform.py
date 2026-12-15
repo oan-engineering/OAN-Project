@@ -14,8 +14,10 @@ from openg2p_registry_farmer_extension.register_domain.name_rules import name_pr
 
 _logger = logging.getLogger(__name__)
 
+# The sections ingestion writes, by position (the farmer photo travels in the identity row: it is shown in
+# the data migration related fields, which are not on the form ODK saves to).
 SECTIONS = ("farmer_household_lookup", "farmer_identity",
-    "farmer_personal_details", "farmer_photo", "farmer_phones",
+    "farmer_personal_details", "farmer_consent", "farmer_phones",
     "farmer_socio_economic_health", "household_information", "hh_members",
     "farmer_location", "farmer_lands", "farmer_crops_intake",
     "farmer_farm_inputs_intake", "farmer_livestock_intake",
@@ -198,9 +200,14 @@ def intake_sections(d):
     consent = (d.get("consent_form_section") or {}).get("consent_form") or d.get("consent_form")
     consent = True if str(consent or "").strip().lower() == "agree" else boolean(consent)
     output = {key: [] for key in SECTIONS}
-    output[SECTIONS[3]] = [{}]
-    output[SECTIONS[0]] = [clean({"is_household_head":is_head,"link_internal_record_id":household_id})]
-    output[SECTIONS[1]] = [clean({"consent_form":consent,"foundational_id":fayda,"fin":fin,"rid":rid,
+    output[SECTIONS[3]] = [clean({"consent_form":consent})]
+    # A farmer joining a registered head's household says how they are related to them.
+    relationship_to_head = current("RELATIONSHIP_TO_HEAD",
+        code(questions.get("relationship_with_head"), RELATIONSHIP), code(personal.get("gender"), GENDER)) \
+        if household_id and is_head is False else None
+    output[SECTIONS[0]] = [clean({"is_household_head":is_head,"link_internal_record_id":household_id,
+        "relationship_to_head":relationship_to_head})]
+    output[SECTIONS[1]] = [clean({"foundational_id":fayda,"fin":fin,"rid":rid,
         "odk_farmer_id":reference,"has_national_id":boolean(national.get("national_id")),
         "import_source":"ODK", "odk_instance_id":(d.get("meta") or {}).get("instanceID") or d.get("__id"),
         "enumerator_name":survey.get("enumerator_name") or system.get("submitterName"),
@@ -240,12 +247,13 @@ def intake_sections(d):
         "other_local_language":str(locale.get("other_local_language") or "").strip() or None,
         "gender":gender,"birth_date":day(personal.get("date_of_birth")),
         "birth_date_ec":day(personal.get("date_of_birth_ec")),"estimated_age":personal.get("age"),
+        "knows_exact_birth_date":boolean(personal.get("know_birth_date")),
         "marital_status":code(socio.get("marital_status"), MARITAL),"has_personal_phone":boolean(personal.get("has_personal_phone") or personal.get("phone_number")),
         "farming_type":code(personal.get("farming_type"), FARMING),
         "email":email,"emails":[{"address":email,"is_primary":True}] if email else None})]
     photo = (d.get("farmer_photo_section") or {}).get("farmer_photo") or personal.get("farmer_photo") or d.get("farmer_photo")
     if photo:
-        output[SECTIONS[3]] = [{"record_image_document_id":photo}]
+        output[SECTIONS[1]][0]["record_image_document_id"] = photo
     # Master Data PHONE_NUMBER_TYPE codes.
     for key, kind in (("primary_phone_number","primary"),("secondary_phone_number","secondary"),("other_phone_number","other")):
         phone = str(personal.get(key) or "").strip().replace(" ", "").replace("-", "")
@@ -260,7 +268,9 @@ def intake_sections(d):
     # the farmer's own phone list marks its first number primary (derivations.py).
     if output[SECTIONS[4]] and not any(p["is_primary"] for p in output[SECTIONS[4]]):
         output[SECTIONS[4]][0]["is_primary"] = True
-    output[SECTIONS[5]] = [clean({"education_level":code(socio.get("education_level"),EDUCATION),
+    # Gen 1 marks every farmer it imports as a farmer; the form shows the farming type only then.
+    output[SECTIONS[5]] = [clean({"is_farmer":True,
+        "education_level":code(socio.get("education_level"),EDUCATION),
         "income_sources":codes(socio.get("income_source"),INCOME),
         "source_of_income":single(codes(socio.get("income_source"),INCOME)),
         "source_of_income_other":socio.get("other_income_source"),
@@ -269,6 +279,8 @@ def intake_sections(d):
         "family_male_members":whole_number(socio.get("number_of_males_in_family")),
         "family_female_members":whole_number(socio.get("number_of_females_in_family")),
         "family_children":whole_number(socio.get("number_of_children_in_family")),
+        "commodities_past_two_years":codes(socio.get("crop_name"),CROPS,"CROP_"),
+        "livestock_types_owned":codes(socio.get("animal"),LIVESTOCK,"LSTK_"),
         "is_psnp_user":boolean(questions.get("is_psnp_user")),"disabled":boolean(personal.get("disability")),
         "disability_type":code(personal.get("disability_type")),"disability_severity":code(personal.get("disability_severity"))})]
     members = []
@@ -378,8 +390,7 @@ def intake_sections(d):
     for crop in crop_rows:
         output[SECTIONS[10]].append(clean({"commodity":code(crop.get("crop_name_rep") or crop.get("crop_name"),CROPS,"CROP_"),
             "planted_date":day(crop.get("crop_date")),"season":code(crop.get("crop_season"),prefix="SEASON_"),
-            "water_sources":codes(crop.get("crop_water_source"),WATER),
-            "end_use":"FOOD_HUMAN_CONSUMPTION"}))
+            "water_sources":codes(crop.get("crop_water_source"),WATER)}))
     for farm_inputs in input_rows:
         record = {}
         for kind in ("fertilizer","pesticide","insecticide","improved_seed"):

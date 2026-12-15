@@ -6,5 +6,10 @@
   "platformVersion": "1.2.2-rc.625",
   "environment": "dev",
   "namespace": "farmer",
-  "release": "farmer-registry"
+  "release": "farmer-registry",
+  "values": {
+    "commit": "dfe902a476d525aa41a6f7d42b19d5f763e3fc0c",
+    "path": "environments/dev/values/farmer.yaml",
+    "sha256": "550f7a0847db76e7348484b8554920729a886550cc220d7d638051fe6987239d"
+  }
 }

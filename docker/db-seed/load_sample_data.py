@@ -22,9 +22,9 @@ The data:
   samples/farms.json, in the openg2p-data checkout this image carries;
 - each person's profile photo is the pack's samples/photos/<individual_id>.webp.
   It goes in the way the staff portal does it: the image is uploaded through the
-  staff API's document route and the farmer_photo section saves the document id
+  staff API's document route and the farmer_identity section saves the document id
   (record_image_document_id), which the approval and ingest carry to the farmer's
-  register row. A person without a photo file is registered without one.
+  register row (the form has no photo section of its own). A person without a photo file is registered without one.
 
 Staff accounts sign in as in the staff portal (staff IAM, then the Keycloak
 login form, then IAM's callback), with the sample users' password the chart
@@ -71,10 +71,10 @@ LOCAL_NAME_FIELDS = ("first_name_local", "middle_name_local", "last_name_local")
 HOUSEHOLD_SECTIONS = ("household_information", "household_household_household_member_section_02")
 # Sections of the farmer form, in the order the staff portal saves them.
 FARMER_SECTIONS = (
-    "farmer_household_lookup", "farmer_identity", "farmer_personal_details", "farmer_phones",
+    "farmer_consent", "farmer_household_lookup", "farmer_identity", "farmer_personal_details", "farmer_phones",
     "farmer_socio_economic_health", *HOUSEHOLD_SECTIONS, "farmer_location", "farmer_lands",
     "farmer_crops_intake", "farmer_farm_inputs_intake", "farmer_livestock_intake", "farmer_membership",
-    "farmer_documents", "farmer_photo",
+    "farmer_documents",
 )
 SAMPLE_PDF = (
     b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n"
@@ -238,7 +238,9 @@ def plan(people: list[dict], households: list[dict], farms: dict, geo: Geography
             farmer_id = new_id()
             phone = local_phone(m)
             sections: dict[str, list[dict]] = {
-                "farmer_household_lookup": [{"internal_record_id": farmer_id, "is_household_head": m is head}],
+                "farmer_consent": [{"internal_record_id": farmer_id, "consent_form": True}],
+                "farmer_household_lookup": [{"internal_record_id": farmer_id, "is_household_head": m is head,
+                                             "is_psnp_user": farmer.get("is_psnp_user")}],
                 "farmer_identity": [{"internal_record_id": farmer_id, "has_national_id": bool(m.get("national_id")),
                                      "foundational_id": m.get("national_id")}],
                 "farmer_personal_details": [{"internal_record_id": farmer_id, "first_name": first,
@@ -246,6 +248,7 @@ def plan(people: list[dict], households: list[dict], farms: dict, geo: Geography
                                              "language_spoken": farmer.get("language_spoken"),
                                              **{key: farmer[key] for key in LOCAL_NAME_FIELDS if farmer.get(key)},
                                              "gender": m.get("gender"), "birth_date": m.get("birth_date"),
+                                             "knows_exact_birth_date": bool(m.get("birth_date")),
                                              "marital_status": m.get("marital_status"),
                                              "education_level": m.get("education_level")}],
                 "farmer_phones": [{"internal_record_id": new_id(), "link_internal_record_id": farmer_id,
@@ -254,7 +257,7 @@ def plan(people: list[dict], households: list[dict], farms: dict, geo: Geography
                                    "is_primary": True}] if phone else [],
                 "farmer_socio_economic_health": [{
                     "internal_record_id": farmer_id, "disabled": str(m.get("disability_status") or "no").lower() != "no",
-                    "income_sources": farmer.get("income_sources"), "is_psnp_user": farmer.get("is_psnp_user"),
+                    "income_sources": farmer.get("income_sources"),
                     "is_farmer": farmer.get("is_farmer"), "farming_type": farmer.get("farming_type"),
                 }],
                 "farmer_location": [{
@@ -266,7 +269,6 @@ def plan(people: list[dict], households: list[dict], farms: dict, geo: Geography
                 **farm_sections(m, farm, farmer_id, new_id),
                 "farmer_documents": [{"internal_record_id": farmer_id,
                                       "identity_document_type": farmer.get("identity_document_type")}],
-                "farmer_photo": [{"internal_record_id": farmer_id}],
             }
             intakes.append({
                 "individual_id": m["individual_id"], "name": words(first, middle, last),
@@ -283,8 +285,11 @@ def login_page_error(page: str) -> str:
     Keycloak's own theme puts it in kc-feedback-text; the staff-portal login theme in an element whose
     class includes "error" (for example "custom-message error").
     """
-    found = re.findall(r'class="[^"]*kc-feedback-text[^"]*"[^>]*>\s*([^<]+)', page)
-    found += re.findall(r'class="[^"]*\berror\b[^"]*"[^>]*>\s*([^<]+)', page)
+    # One pass over each element's class and text, then a test on the short class value: nested
+    # quantifiers over the whole page would run in more than linear time on hostile markup.
+    elements = re.findall(r'class="([^"]*)"[^>]*>([^<]*)', page)
+    found = [text for cls, text in elements if "kc-feedback-text" in cls]
+    found += [text for cls, text in elements if re.search(r"\berror\b", cls)]
     seen: list[str] = []
     for text in (html.unescape(t).strip() for t in found):
         if text and text not in seen:
@@ -322,7 +327,9 @@ class StaffSession:
         if status != 200:
             raise RuntimeError(f"staff IAM did not start a sign-in for {self.username} ({status})")
         status, _, body = self._open(opener, urllib.request.Request(json.loads(body)["redirectUrl"] + "&prompt=login"))
-        form = re.search(r'<form[^>]+id="kc-form-login"[^>]+action="([^"]+)"', body.decode("utf-8", "replace"))
+        form = next((action for tag in re.findall(r"<form\b[^>]*>", body.decode("utf-8", "replace"))
+                     if re.search(r'\bid="kc-form-login"', tag)
+                     for action in [re.search(r'\baction="([^"]+)"', tag)] if action), None)
         if status != 200 or not form:
             raise RuntimeError(f"no Keycloak login form for {self.username} ({status})")
         login = urllib.parse.urlencode({"username": self.username, "password": self._password, "credentialId": ""})
@@ -482,13 +489,13 @@ class Loader:
                 rows = [{**rows[0], "link_internal_record_id": household_id}]
             documents = self.submitter.upload_identity_document(intake["individual_id"]) \
                 if section == "farmer_documents" else []
-            if section == "farmer_photo":
+            if section == "farmer_identity":
                 photo = photo_path(intake["individual_id"])
                 if photo is None:
                     log(f"    no profile photo for {intake['individual_id']} in the pack; registering without one")
-                    continue
-                documents = self.submitter.upload_photo(intake["individual_id"], photo.read_bytes())
-                rows = [{**rows[0], "record_image_document_id": documents[0]["document_id"]}]
+                else:
+                    documents = self.submitter.upload_photo(intake["individual_id"], photo.read_bytes())
+                    rows = [{**rows[0], "record_image_document_id": documents[0]["document_id"]}]
             saved = self.submitter.post("/intake-form-data/save_intake_form_submission", {
                 "submission_id": submission_id, "section_id": section, "section_payload": rows,
                 "section_register_id": self.section_registers[section], "form_id": self.form_id,
