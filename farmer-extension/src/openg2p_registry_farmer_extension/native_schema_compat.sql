@@ -27,6 +27,10 @@ BEGIN
     END IF;
     IF to_regclass('public.' || prefix || 'farmers') IS NOT NULL THEN
       EXECUTE format('ALTER TABLE public.%I ADD COLUMN IF NOT EXISTS psut varchar(100)', prefix || 'farmers');
+      EXECUTE format('ALTER TABLE public.%I ADD COLUMN IF NOT EXISTS odk_member_id varchar', prefix || 'farmers');
+    END IF;
+    IF to_regclass('public.' || prefix || 'lands') IS NOT NULL THEN
+      EXECUTE format('ALTER TABLE public.%I ADD COLUMN IF NOT EXISTS nrlais_response text', prefix || 'lands');
     END IF;
     -- Land sizes and a farmer's land totals are floats (double precision,
     -- register_domain/fields.py and models/land.py). They were numeric(16,6) and

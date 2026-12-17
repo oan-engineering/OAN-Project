@@ -13,7 +13,7 @@ CREATE OR REPLACE FUNCTION pg_temp.oan_section_ids() RETURNS text[] LANGUAGE sql
     'farmer_land_summary', 'farmer_crops', 'farmer_crops_intake', 'farmer_livestock', 'farmer_livestock_intake',
     'farmer_farm_inputs', 'farmer_farm_inputs_intake', 'farmer_enumerator', 'farmer_email',
     'farmer_data_migration', 'farmer_consent', 'farmer_reference_id', 'farmer_gps_location',
-    'household_other_farmers']
+    'household_other_farmers', 'farmer_ids', 'farmer_import_information']
 $$;
 
 -- Names: an OAN section's id, mnemonic and UI section-id are one string; an
@@ -168,7 +168,8 @@ BEGIN
     ('farmer_personal_details', 'first_name'),
     ('farmer_personal_details', 'first_name_local'),
     ('farmer_personal_details', 'last_name_local'),
-    ('farmer_personal_details', 'language_spoken'),
+    ('farmer_location', 'mother_tongue'),
+    ('farmer_location', 'local_language'),
     ('farmer_personal_details', 'birth_date'),
     ('farmer_socio_economic_health', 'marital_status'),
     ('farmer_socio_economic_health', 'education_level'),
@@ -208,7 +209,8 @@ BEGIN
     ('farmer_email', 'email'),
     ('farmer_identity', 'foundational_id'),
     ('farmer_identity', 'rid'),
-    ('farmer_identity', 'pula_id'),
+    ('farmer_ids', 'pula_id'),
+    ('farmer_import_information', 'import_source'),
     ('farmer_land_summary', 'total_land_area'),
     ('farmer_enumerator', 'enumerator_name')
   ) e(section_id, field)
@@ -473,12 +475,10 @@ BEGIN
   END IF;
 END $$;
 
--- Every name widget carries the name rule (register-metadata/g2p_register_sections.sql): the pattern, the
--- 100-character limit and its message (in plain words). The pattern is also run here, so a pattern the
--- database cannot read, or one that lets digits in, fails the seed. The English names take what Gen1 form
--- 2.4.6 takes (first_name_english, father_name_english, grandfather_name_english: regex ^[a-zA-Z\s]*$):
--- Latin letters and spaces, no apostrophe, no hyphen, no other script. The names in the farmer's language
--- take letters of any script, spaces, apostrophes and hyphens.
+-- Every name widget carries the name rule (register-metadata/g2p_register_sections.sql): the letters
+-- pattern, the 100-character limit and its message (in plain words, register-metadata/g2p_register_sections.sql). The pattern is also run
+-- here, so a pattern the database cannot read, or one that lets digits in,
+-- fails the seed.
 DO $$
 DECLARE
   found text;
@@ -487,26 +487,8 @@ BEGIN
   FROM public.g2p_register_sections s,
     jsonb_path_query(s.section_ui_schema,
       'lax $.** ? (@.widget != null && (@."widget-id" == "first_name" || @."widget-id" == "middle_name" || @."widget-id" == "last_name"
-        || @."column-key" == "first_name" || @."column-key" == "middle_name" || @."column-key" == "last_name"))') w
-  WHERE (w #>> '{widget-data-validation,pattern}') IS NULL
-     OR (w #>> '{widget-data-validation,maxLength}') IS DISTINCT FROM '100'
-     OR (w #>> '{widget-data-validation,patternMessage}') IS DISTINCT FROM 'Use English letters only (A to Z) and spaces.'
-     OR NOT ('Abebe Kebede' ~ (w #>> '{widget-data-validation,pattern}'))
-     OR NOT ('Abebe' ~ (w #>> '{widget-data-validation,pattern}'))
-     OR 'O''Neil' ~ (w #>> '{widget-data-validation,pattern}')
-     OR 'Abebe-Kebede' ~ (w #>> '{widget-data-validation,pattern}')
-     OR 'Jos' || chr(233) ~ (w #>> '{widget-data-validation,pattern}')
-     OR chr(4768) || chr(4660) ~ (w #>> '{widget-data-validation,pattern}')
-     OR 'E2E Test' ~ (w #>> '{widget-data-validation,pattern}')
-     OR '  ' ~ (w #>> '{widget-data-validation,pattern}');
-  IF found IS NOT NULL THEN
-    RAISE EXCEPTION 'English name widgets must carry the Gen1 name rule (register-metadata/g2p_register_sections.sql): %', found;
-  END IF;
-
-  SELECT string_agg(DISTINCT s.section_id || '.' || COALESCE(w->>'column-key', w->>'widget-id'), ', ') INTO found
-  FROM public.g2p_register_sections s,
-    jsonb_path_query(s.section_ui_schema,
-      'lax $.** ? (@.widget != null && (@."widget-id" == "first_name_local" || @."widget-id" == "middle_name_local" || @."widget-id" == "last_name_local"
+        || @."widget-id" == "first_name_local" || @."widget-id" == "middle_name_local" || @."widget-id" == "last_name_local"
+        || @."column-key" == "first_name" || @."column-key" == "middle_name" || @."column-key" == "last_name"
         || @."column-key" == "first_name_local" || @."column-key" == "middle_name_local" || @."column-key" == "last_name_local"))') w
   WHERE (w #>> '{widget-data-validation,pattern}') IS NULL
      OR (w #>> '{widget-data-validation,maxLength}') IS DISTINCT FROM '100'
@@ -575,9 +557,9 @@ BEGIN
   SELECT string_agg(DISTINCT s.section_id, ', ') INTO found
   FROM "public"."g2p_register_sections" s
   WHERE s.section_id = ANY (pg_temp.oan_section_ids())
-    AND jsonb_path_exists(s.section_ui_schema, 'lax $.** ? (@."widget-id" == "local_language")');
+    AND jsonb_path_exists(s.section_ui_schema, 'lax $.** ? (@."widget-id" == "language_spoken")');
   IF found IS NOT NULL THEN
-    RAISE EXCEPTION 'The second language question is retired; the farmer has one language: %', found;
+    RAISE EXCEPTION 'The farmer''s language is asked as the ODK form asks it (mother tongue and local language), not as one question: %', found;
   END IF;
 END $$;
 
@@ -638,27 +620,24 @@ BEGIN
     RAISE EXCEPTION 'The FIN is not shown on any screen: %', found;
   END IF;
 
-  -- Phone number: 251 followed by 9 digits, as Gen1 form 2.4.6 takes it (primary_phone_number,
-  -- other_phone_number, secondary_phone_number: regex ^251\d{9}$); the server still reads 0 and +251
-  -- (register_domain/derived.py normalize_phone) and stores the 9 national digits.
+  -- Phone number: an Ethiopian mobile number (register-metadata/g2p_register_sections.sql).
   SELECT string_agg(DISTINCT s.section_id, ', ') INTO found
   FROM public.g2p_register_sections s,
     jsonb_path_query(s.section_ui_schema,
       'lax $.** ? (@."column-key" == "phone_number" && @.widget == "phone")') w
   WHERE s.section_id = 'farmer_phones'
     AND ((w #>> '{widget-data-validation,pattern}') IS NULL
-     OR (w #>> '{widget-data-validation,patternMessage}') IS DISTINCT FROM 'Enter the phone as 251 followed by 9 digits, for example 251912345678.'
-     OR NOT ('251912345678' ~ (w #>> '{widget-data-validation,pattern}'))
-     OR NOT ('251712345678' ~ (w #>> '{widget-data-validation,pattern}'))
-     OR '0912345678' ~ (w #>> '{widget-data-validation,pattern}')
-     OR '+251912345678' ~ (w #>> '{widget-data-validation,pattern}')
-     OR '912345678' ~ (w #>> '{widget-data-validation,pattern}')
-     OR '25191234567' ~ (w #>> '{widget-data-validation,pattern}')
-     OR '2519123456789' ~ (w #>> '{widget-data-validation,pattern}')
-     OR '251 912345678' ~ (w #>> '{widget-data-validation,pattern}')
-     OR 'abcdefghi' ~ (w #>> '{widget-data-validation,pattern}'));
+     OR (w #>> '{widget-data-validation,patternMessage}') IS DISTINCT FROM 'Enter a mobile number such as 0912345678 or +251912345678.'
+     OR NOT ('0912345678' ~ (w #>> '{widget-data-validation,pattern}'))
+     OR NOT ('+251912345678' ~ (w #>> '{widget-data-validation,pattern}'))
+     OR NOT ('912345678' ~ (w #>> '{widget-data-validation,pattern}'))
+     OR NOT ('0712345678' ~ (w #>> '{widget-data-validation,pattern}'))
+     OR '12345' ~ (w #>> '{widget-data-validation,pattern}')
+     OR 'abcdefghi' ~ (w #>> '{widget-data-validation,pattern}')
+     OR '0812345678' ~ (w #>> '{widget-data-validation,pattern}')
+     OR '09123456789' ~ (w #>> '{widget-data-validation,pattern}'));
   IF found IS NOT NULL THEN
-    RAISE EXCEPTION 'The phone number must take 251 followed by 9 digits only (register-metadata/g2p_register_sections.sql): %', found;
+    RAISE EXCEPTION 'The phone number must take an Ethiopian mobile number only (register-metadata/g2p_register_sections.sql): %', found;
   END IF;
   IF NOT EXISTS (SELECT 1 FROM public.g2p_register_sections s,
       jsonb_path_query(s.section_ui_schema, 'lax $.** ? (@."column-key" == "phone_number")') w
@@ -703,7 +682,7 @@ BEGIN
     RAISE EXCEPTION 'Fields every farmer must have are not required in the section metadata: %', found;
   END IF;
 
-  -- Nothing else is required: a field is mandatory where the ODK form (farmer_profile 2.4.6)
+  -- Nothing else is required: a field is mandatory where the ODK form (farmer_profile 2.4.4)
   -- makes it so and the web can say it the same way, always or by a "require" rule on an answer of
   -- the same section or row; plus Gen1's names, a crop, a livestock row's type and number, a phone
   -- row's number and type, the parent link and the land unit.
@@ -714,9 +693,13 @@ BEGIN
     ('first_name', 'middle_name', 'last_name', 'link_internal_record_id', 'land_ownership_type', 'unit',
      'commodity', 'livestock_type', 'head_count', 'phone_number', 'phone_type', 'consent_form',
      'is_household_head', 'is_psnp_user', 'has_national_id',
-     'knows_exact_birth_date', 'farmer_geo_hierarchy', 'language_spoken', 'gender',
+     'knows_exact_birth_date', 'farmer_geo_hierarchy', 'mother_tongue', 'gender',
      'farming_type', 'marital_status', 'education_level', 'income_sources', 'land_kebele',
-     'access_to_finance', 'disabled');
+     'access_to_finance', 'has_personal_phone',
+     -- ODK 2.4.4 requires a phone (the primary or the other number) and the farmer's location; the
+     -- location's checked field is the pinned latitude (farmer_latitude), as the map writes three.
+     -- The Local Language is optional in 2.4.4, so it is not here.
+     'phones_table', 'farmer_latitude');
   IF found IS NOT NULL THEN
     RAISE EXCEPTION 'Fields that the ODK form does not require are required in the section metadata: %', found;
   END IF;
@@ -727,10 +710,13 @@ BEGIN
     ('foundational_id', 'rid', 'birth_date', 'estimated_age',
      'source_of_income_other', 'finance_access_types', 'land_id', 'land_size', 'relationship_to_head',
      'other_language', 'other_local_language',
-     -- Gen1 2.4.6 requires the Amharic names when local_language is empty or Amharic; the web
-     -- requires them when it is Amharic (one condition per rule, no OR).
+     -- ODK 2.4.4: the Amharic names when the Local Language is Amharic, the commodities for crop or
+     -- mixed farming, the livestock types for livestock farming, a land's certificate for an owner or a
+     -- tenant, and "another farmer in the household" of a household head. The names in the farmer's
+     -- language are optional: 2.4.4 asks them only for a language that is neither empty nor Amharic,
+     -- which one condition cannot say, and a migrated farmer without a language must not be held.
      'first_name_amharic', 'father_name_amharic', 'grandfather_name_amharic',
-     'disability_type', 'disability_severity');
+     'commodities_past_two_years', 'livestock_types_owned', 'certificate_storage_id', 'other_farmer_in_household');
   IF found IS NOT NULL THEN
     RAISE EXCEPTION 'Fields with a "require" rule that the ODK form has no counterpart for: %', found;
   END IF;

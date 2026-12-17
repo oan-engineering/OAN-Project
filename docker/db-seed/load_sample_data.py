@@ -242,6 +242,10 @@ def plan(people: list[dict], households: list[dict], farms: dict, geo: Geography
         household_id = new_id()
         for m in members:
             farm, farmer = facts[m["individual_id"]], facts[m["individual_id"]].get("farmer") or {}
+            if farmer.get("is_farmer") is False and m is not head:
+                # The farmer form, as the ODK form, registers farmers: it asks everyone's farming type.
+                # A member who farms nothing stays a member of the head's household only.
+                continue
             first, middle, last = names[m["individual_id"]]
             farmer_id = new_id()
             phone = local_phone(m)
@@ -259,6 +263,7 @@ def plan(people: list[dict], households: list[dict], farms: dict, geo: Geography
                                              **{key: farmer[key] for key in LOCAL_NAME_FIELDS if farmer.get(key)},
                                              "gender": m.get("gender"), "birth_date": m.get("birth_date"),
                                              "knows_exact_birth_date": bool(m.get("birth_date")),
+                                             "has_personal_phone": bool(phone),
                                              "marital_status": m.get("marital_status"),
                                              "education_level": m.get("education_level")}],
                 "farmer_phones": [{"internal_record_id": new_id(), "link_internal_record_id": farmer_id,
@@ -269,10 +274,15 @@ def plan(people: list[dict], households: list[dict], farms: dict, geo: Geography
                     "internal_record_id": farmer_id, "disabled": str(m.get("disability_status") or "no").lower() != "no",
                     "income_sources": farmer.get("income_sources"),
                     "is_farmer": farmer.get("is_farmer"), "farming_type": farmer.get("farming_type"),
+                    # Asked by farming type, as on the ODK form: what the farmer grows and keeps.
+                    "commodities_past_two_years": sorted({c["commodity"] for c in farm.get("crops") or []}) or None,
+                    "livestock_types_owned": sorted({l["livestock_type"] for l in farm.get("livestock") or []}) or None,
                 }],
                 "farmer_location": [{
                     "internal_record_id": farmer_id, "latitude": m.get("latitude"), "longitude": m.get("longitude"),
                     "address_line_1": words(*(m.get("address_parts") or {}).values()) or None,
+                    # The ODK form's two language questions; the farmer's language is the mother tongue.
+                    "mother_tongue": farmer.get("language_spoken"),
                     "local_language": farmer.get("local_language"), **geo.location(m["geo_pcode"]),
                 }],
                 **(household_sections(household_id, members, head, names, today, new_id) if m is head else {}),
