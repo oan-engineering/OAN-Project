@@ -19,6 +19,13 @@ the git log and the pull requests.
 
 ### Changed
 
+- National ID Information shows the RID as it shows the Fayda ID: expiry date (it was in the Data migration related
+  fields), status, validated, description and response. RID validated and RID response are new Farmer columns, set
+  when NIDP checks the RID (nidp_lookup.py, nidp_message.py). The FIN status and description are no longer shown: the
+  FIN is not shown on any screen. Their values are kept and NIDP still sets them.
+- The farmer's Data migration related fields also show, read-only, the legacy state, registration date and occupation,
+  each land's certificate flag, each crop's and livestock row's Ethiopian-calendar date and each household member's
+  registration date, so staff can check migrated data.
 - The dev connector definition for ODK project 7 polls the form `farmer_profile_test` (the Gen1 form published there),
   so a Farmer upgrade no longer resets its form id.
 - The Farmer intake forms ask, as the ODK form does and in metadata only: Location Information asks the primary
