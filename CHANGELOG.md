@@ -19,6 +19,26 @@ the git log and the pull requests.
 
 ### Changed
 
+- Household information: "Other land owner" (a required Yes/No radio) has no default. The default No was drawn as
+  ticked but not kept as the answer, so Next reported it required until Yes and then No were clicked; the officer
+  now picks Yes or No, as for the other required radios.
+- The Farmer record shows what the intake forms ask: the Farmer tab lists its sections in the intake order
+  (consent, National ID, Fayda ID verification, identity, location, personal, phones, socio economic, GPS, import
+  information), and the Documents, Email and Data migration related fields sections are off the record (their
+  definitions and stored values stay, and the data migration form keeps its section; 22_retired_rows.sql takes them
+  off existing databases). The record's Crops and Livestock
+  tables use the intake's columns: Ethiopian-calendar dates added; End use, Breed, Sex, Body condition and
+  Production type no longer shown.
+- The Farmer registration (data migration) form asks nothing as required except the farmer's data consent: no
+  field, table or table column is required, and no rule makes one required, on save, Next, validate and Submit.
+  The server's own required rules are skipped while saving or validating that form (migration_form.py's
+  on_migration_form): required table columns (phone number, land ownership, crop commodity, livestock type and
+  count, member names), the household size and member counts, a phone row's number, a member's relationship to
+  the head, and a Fayda ID when "Has a Fayda ID" is Yes. Values that are entered are still checked: household
+  counts must be non-negative whole numbers, size at least 1, children and elderly not above a given size, and
+  male plus female not above size once all three are given; number-less phone rows stay stored (with their
+  primary flag counted in validation) but are left out of the farmer's phone list. Farmer registration keeps
+  every rule.
 - UI findings on the Farmer forms (both intake forms and the record): Personal Information has three columns, not
   four (English names, then gender and birth date; Amharic names, then the Ethiopian date and age; the names in the
   farmer's language, then the phone question), so the labels are no longer cut off; the
